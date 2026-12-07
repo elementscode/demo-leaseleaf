@@ -1,4 +1,4 @@
-import { Request, Response, sql } from "@elements/app";
+import { Request, Response, db } from "@elements/app";
 import { requestAccessOrThrow } from "#app/shared/services/maintenance";
 
 const INLINE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -13,9 +13,9 @@ interface Photo {
 
 /** Serves a maintenance photo to the landlord or the tenant who filed the request. */
 export default function servePhoto(req: Request, res: Response) {
-  let photo = sql<Photo>(`
+  let photo = db.query<Photo>`
     select requestId, name, contentType, hash, data from maintenancePhotos where id = ${req.params.id}::uuid
-  `).firstOrThrow("photo not found");
+  `.firstOrThrow("photo not found");
 
   requestAccessOrThrow(photo.requestId);
 

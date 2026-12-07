@@ -1,4 +1,4 @@
-import { test, assert, equal, sql, ForbiddenError } from "@elements/app";
+import { test, assert, equal, ForbiddenError, db } from "@elements/app";
 import { rentCharges } from "#app/shared/services/rent";
 import { loginAs, makeCharge, makeFixture } from "#app/shared/fixtures";
 import { turnOffAutopay } from "./services";
@@ -35,7 +35,7 @@ test("tenant", () => {
 
   test("a tenant can pause autopay", () => {
     let f = makeFixture();
-    sql(`update leases set autopay = true, stripePaymentMethodId = 'pm_test', cardLabel = 'Visa ending 4242' where id = ${f.leaseId}`);
+    db.query`update leases set autopay = true, stripePaymentMethodId = 'pm_test', cardLabel = 'Visa ending 4242' where id = ${f.leaseId}`;
     loginAs(f.tenantId);
 
     let lease = turnOffAutopay();

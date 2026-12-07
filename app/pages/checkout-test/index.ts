@@ -1,4 +1,4 @@
-import { NotFoundError, Request, Response, redirect, sql } from "@elements/app";
+import { NotFoundError, Request, Response, redirect, db } from "@elements/app";
 import { tenantOrThrow } from "#app/shared/services/auth";
 import { testCheckout } from "#app/shared/stripe";
 import { loadTestCheckout } from "./services";
@@ -14,12 +14,12 @@ export default function route(req: Request, res: Response) {
   let { kind, id } = req.params;
 
   if (kind === "rent") {
-    let paid = !sql(`
+    let paid = !db.query`
       select 1
         from rentCharges c
         join leases l on l.id = c.leaseId
        where c.id = ${id} and l.tenantId = ${tenantId} and c.status <> 'open'
-    `).empty();
+    `.empty();
 
     if (paid) {
       redirect("/tenant");

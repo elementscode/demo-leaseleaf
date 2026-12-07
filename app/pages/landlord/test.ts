@@ -1,4 +1,4 @@
-import { test, assert, equal, sql, ForbiddenError, ValidationError } from "@elements/app";
+import { test, assert, equal, ForbiddenError, ValidationError, db } from "@elements/app";
 import { loginAs, makeCharge, makeFixture } from "#app/shared/fixtures";
 import { recordPayment } from "./services";
 
@@ -10,7 +10,7 @@ test("rent roll", () => {
 
     recordPayment(charge, "check");
 
-    let row = sql<{ status: string; method: string }>(`select status::text as status, method from rentCharges where id = ${charge}`).firstOrThrow();
+    let row = db.query<{ status: string; method: string }>`select status::text as status, method from rentCharges where id = ${charge}`.firstOrThrow();
     equal(row, { status: "paid", method: "check" });
   });
 
@@ -47,6 +47,6 @@ test("rent roll", () => {
     }
 
     assert(threw);
-    equal(sql<{ status: string }>(`select status::text as status from rentCharges where id = ${charge}`).firstOrThrow().status, "open");
+    equal(db.query<{ status: string }>`select status::text as status from rentCharges where id = ${charge}`.firstOrThrow().status, "open");
   });
 });

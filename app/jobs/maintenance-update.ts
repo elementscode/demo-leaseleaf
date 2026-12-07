@@ -1,4 +1,4 @@
-import { Job, email, sql } from "@elements/app";
+import { Job, email, db } from "@elements/app";
 import { day } from "#app/shared/format";
 import MaintenanceUpdateEmail from "#app/emails/maintenance-update";
 
@@ -22,14 +22,14 @@ export class MaintenanceUpdateJob extends Job<MaintenanceUpdateJobFields> {
   static maxAttempts = 5;
 
   run() {
-    let r = sql<RequestDetails>(`
+    let r = db.query<RequestDetails>`
       select m.title, m.status::text as status, to_char(m.scheduledFor, 'YYYY-MM-DD') as scheduledFor,
              u.name as tenantName, u.email as tenantEmail,
              coalesce((select name from users where role = 'landlord' order by createdAt limit 1), 'Your landlord') as landlordName
         from maintenanceRequests m
         join users u on u.id = m.tenantId
        where m.id = ${this.fields.requestId}
-    `).first();
+    `.first();
 
     if (!r) {
       return;
@@ -39,7 +39,7 @@ export class MaintenanceUpdateJob extends Job<MaintenanceUpdateJobFields> {
     let headline = "Your request was updated";
 
     if (this.fields.kind === "comment") {
-      comment = sql<{ body: string }>(`select body from maintenanceComments where id = ${this.fields.commentId}`).first()?.body ?? "";
+      comment = db.query<{ body: string }>`select body from maintenanceComments where id = ${this.fields.commentId}`.first()?.body ?? "";
       headline = `${r.landlordName} replied`;
     } else if (r.status === "scheduled") {
       headline = r.scheduledFor ? `Repair scheduled for ${day(r.scheduledFor)}` : "Your repair is scheduled";

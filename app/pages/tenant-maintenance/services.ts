@@ -1,4 +1,4 @@
-import { File, ValidationError, FieldErrors, sql, tx } from "@elements/app";
+import { File, ValidationError, FieldErrors, db } from "@elements/app";
 import { tenantOrThrow } from "#app/shared/services/auth";
 import { Urgency } from "#app/shared/services/maintenance";
 
@@ -56,26 +56,26 @@ export function submitRequest(form: RequestForm): string {
     throw new ValidationError(errors);
   }
 
-  let lease = sql<{ unitId: string }>(`
+  let lease = db.query<{ unitId: string }>`
     select unitId from leases where tenantId = ${tenantId} and status = 'active' limit 1
-  `).first();
+  `.first();
 
   if (!lease) {
     throw new ValidationError("You need an active lease to file a request.");
   }
 
-  return tx(() => {
-    let request = sql<{ id: string }>(`
+  return db.tx(() => {
+    let request = db.query<{ id: string }>`
       insert into maintenanceRequests (unitId, tenantId, title, description, urgency)
            values (${lease.unitId}, ${tenantId}, ${form.title.trim()}, ${form.description.trim()}, ${form.urgency}::requestUrgency)
       returning id
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     for (let photo of form.photos) {
-      sql(`
+      db.query`
         insert into maintenancePhotos (requestId, name, contentType, data)
              values (${request.id}, ${photo.name}, ${photo.contentType}, ${photo.data})
-      `);
+      `;
     }
 
     return request.id;

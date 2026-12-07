@@ -1,4 +1,4 @@
-import { test, assert, equal, sql, File, ValidationError } from "@elements/app";
+import { test, assert, equal, File, ValidationError, db } from "@elements/app";
 import { submitRequest, validateRequest } from "./services";
 import { loginAs, makeFixture } from "#app/shared/fixtures";
 
@@ -20,10 +20,10 @@ test("tenant maintenance", () => {
       photos: [photo("sink.jpg", "image/jpeg")],
     });
 
-    let row = sql<{ unitId: string; photos: number }>(`
+    let row = db.query<{ unitId: string; photos: number }>`
       select unitId, (select count(*)::int from maintenancePhotos where requestId = m.id) as photos
         from maintenanceRequests m where id = ${id}
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     equal(row, { unitId: f.unitId, photos: 1 });
   });
@@ -53,6 +53,6 @@ test("tenant maintenance", () => {
     }
 
     assert(threw);
-    equal(sql(`select 1 from maintenanceRequests where tenantId = ${f.tenantId}`).all().length, 0);
+    equal(db.query`select 1 from maintenanceRequests where tenantId = ${f.tenantId}`.all().length, 0);
   });
 });

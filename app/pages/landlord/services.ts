@@ -1,4 +1,4 @@
-import { ValidationError, sql } from "@elements/app";
+import { ValidationError, db } from "@elements/app";
 import { landlordOrThrow } from "#app/shared/services/auth";
 import { markPaid } from "#app/shared/payments";
 import { RentCycleJob } from "#app/jobs/rent-cycle";
@@ -32,12 +32,12 @@ export function runRentCycle() {
  * within a week, otherwise the current month.
  */
 export function defaultMonth(): string {
-  return sql<{ month: string }>(`
+  return db.query<{ month: string }>`
     select coalesce(
       (select month from rentCharges
         where status = 'open' and dueDate >= current_date and dueDate <= current_date + 7
         order by dueDate limit 1),
       to_char(current_date, 'YYYY-MM')
     ) as month
-  `).firstOrThrow().month;
+  `.firstOrThrow().month;
 }

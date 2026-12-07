@@ -1,4 +1,4 @@
-import { ForbiddenError, NotFoundError, sql } from "@elements/app";
+import { ForbiddenError, NotFoundError, db } from "@elements/app";
 import { tenantOrThrow } from "#app/shared/services/auth";
 import { chargeLine, markPaid, payableCharge, saveCard } from "#app/shared/payments";
 import { testCheckout } from "#app/shared/stripe";
@@ -24,7 +24,7 @@ function testCheckoutOrThrow() {
 }
 
 function tenantEmail(tenantId: string): string {
-  return sql<{ email: string }>(`select email from users where id = ${tenantId}`).firstOrThrow().email;
+  return db.query<{ email: string }>`select email from users where id = ${tenantId}`.firstOrThrow().email;
 }
 
 interface AutopayLease {
@@ -35,13 +35,13 @@ interface AutopayLease {
 }
 
 function activeLease(leaseId: string, tenantId: string): AutopayLease {
-  let lease = sql<AutopayLease>(`
+  let lease = db.query<AutopayLease>`
     select l.id, l.rentCents, l.dueDay, b.name || ' ' || un.label as place
       from leases l
       join units un on un.id = l.unitId
       join buildings b on b.id = un.buildingId
      where l.id = ${leaseId} and l.tenantId = ${tenantId} and l.status = 'active'
-  `).first();
+  `.first();
 
   if (!lease) {
     throw new NotFoundError("That lease is not yours.");

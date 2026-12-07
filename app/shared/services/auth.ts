@@ -1,4 +1,4 @@
-import { sql, session, AuthError, ForbiddenError } from "@elements/app";
+import { session, AuthError, ForbiddenError, db } from "@elements/app";
 
 export const MIN_PASSWORD = 8;
 
@@ -24,12 +24,12 @@ export function signin(email: string, password: string): string {
     throw new AuthError("Enter your email and password.");
   }
 
-  let user = sql<SigninUser>(`
+  let user = db.query<SigninUser>`
     select id, name, role from users
      where email = ${address}
        and passwordHash is not null
        and passwordHash = crypt(${password}, passwordHash)
-  `).first();
+  `.first();
 
   if (!user) {
     throw new AuthError("That email and password do not match.");
@@ -54,7 +54,7 @@ export function landlordOrThrow(): string {
   session.isLoggedInOrThrow();
 
   let userId = session.getOrThrow("userId");
-  let ok = !sql(`select 1 from users where id = ${userId} and role = 'landlord'`).empty();
+  let ok = !db.query`select 1 from users where id = ${userId} and role = 'landlord'`.empty();
 
   if (!ok) {
     throw new ForbiddenError("Only the landlord can do that.");
@@ -67,7 +67,7 @@ export function tenantOrThrow(): string {
   session.isLoggedInOrThrow();
 
   let userId = session.getOrThrow("userId");
-  let ok = !sql(`select 1 from users where id = ${userId} and role = 'tenant'`).empty();
+  let ok = !db.query`select 1 from users where id = ${userId} and role = 'tenant'`.empty();
 
   if (!ok) {
     throw new ForbiddenError("This page is for tenants.");

@@ -1,4 +1,4 @@
-import { ValidationError, sql } from "@elements/app";
+import { ValidationError, db } from "@elements/app";
 import { tenantOrThrow } from "#app/shared/services/auth";
 import { startAutopaySetup, startRentCheckout } from "#app/shared/payments";
 
@@ -17,7 +17,7 @@ export interface Lease {
 }
 
 export function currentLease(tenantId: string): Lease | undefined {
-  return sql<Lease>(`
+  return db.query<Lease>`
     select l.id, un.label as unitLabel, un.bedrooms, un.bathrooms::float as bathrooms,
            b.name as buildingName, b.address,
            l.rentCents, l.dueDay, to_char(l.startDate, 'YYYY-MM-DD') as startDate,
@@ -28,7 +28,7 @@ export function currentLease(tenantId: string): Lease | undefined {
      where l.tenantId = ${tenantId} and l.status = 'active'
      order by l.startDate desc
      limit 1
-  `).first();
+  `.first();
 }
 
 function leaseOrThrow(tenantId: string): Lease {
@@ -62,7 +62,7 @@ export function turnOffAutopay(): Lease {
   let tenantId = tenantOrThrow();
   let lease = leaseOrThrow(tenantId);
 
-  sql(`update leases set autopay = false where id = ${lease.id}`);
+  db.query`update leases set autopay = false where id = ${lease.id}`;
 
   return leaseOrThrow(tenantId);
 }
@@ -76,7 +76,7 @@ export function turnOnAutopay(): Lease {
     throw new ValidationError("Add a card first.");
   }
 
-  sql(`update leases set autopay = true where id = ${lease.id} and stripePaymentMethodId is not null`);
+  db.query`update leases set autopay = true where id = ${lease.id} and stripePaymentMethodId is not null`;
 
   return leaseOrThrow(tenantId);
 }

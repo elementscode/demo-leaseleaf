@@ -1,19 +1,19 @@
-import { test, equal, sql } from "@elements/app";
+import { test, equal, db } from "@elements/app";
 import { RentCycleJob } from "#app/jobs/rent-cycle";
 import { lockRentCharges, makeCharge, makeFixture } from "#app/shared/fixtures";
 
 function sentAt(chargeId: string) {
-  return sql<{ reminder: boolean; late: boolean }>(`
+  return db.query<{ reminder: boolean; late: boolean }>`
     select reminderSentAt is not null as reminder, lateNoticeSentAt is not null as late
       from rentCharges where id = ${chargeId}
-  `).firstOrThrow();
+  `.firstOrThrow();
 }
 
 function queued(chargeId: string, kind: string): number {
-  return sql<{ n: number }>(`
+  return db.query<{ n: number }>`
     select count(*)::int as n from elements.jobs
      where path like '%send-rent-notice%' and fields->>'chargeId' = ${chargeId} and fields->>'kind' = ${kind}
-  `).firstOrThrow().n;
+  `.firstOrThrow().n;
 }
 
 test("rent cycle", () => {
@@ -52,7 +52,7 @@ test("rent cycle", () => {
     lockRentCharges();
     let f = makeFixture();
     let paid = makeCharge(f.leaseId, 2, "2020-01");
-    sql(`update rentCharges set status = 'paid', paidAt = now() where id = ${paid}`);
+    db.query`update rentCharges set status = 'paid', paidAt = now() where id = ${paid}`;
 
     new RentCycleJob({}).run();
 
@@ -65,10 +65,10 @@ test("rent cycle", () => {
 
     new RentCycleJob({}).run();
 
-    let n = sql<{ n: number }>(`
+    let n = db.query<{ n: number }>`
       select count(*)::int as n from rentCharges
        where month = to_char(current_date, 'YYYY-MM') and leaseId in (${f.leaseId}, ${f.otherLeaseId})
-    `).firstOrThrow().n;
+    `.firstOrThrow().n;
 
     equal(n, 2, "one charge per fixture lease");
   });

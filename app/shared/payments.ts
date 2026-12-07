@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import { NotFoundError, ValidationError, getAppUrl, sql, tx } from "@elements/app";
+import { NotFoundError, ValidationError, getAppUrl, db } from "@elements/app";
 import { stripe, testCheckout } from "#app/shared/stripe";
 import { ensureWebhook } from "#app/shared/stripe-webhook";
 import { monthName } from "#app/shared/format";
@@ -23,7 +23,7 @@ interface Customer {
 
 /** One Stripe customer per tenant, created the first time they pay. */
 export async function customerFor(userId: string): Promise<string> {
-  let user = sql<Customer>(`select id, email, name, stripeCustomerId from users where id = ${userId}`).firstOrThrow();
+  let user = db.query<Customer>`select id, email, name, stripeCustomerId from users where id = ${userId}`.firstOrThrow();
 
   if (user.stripeCustomerId) {
     return user.stripeCustomerId;
@@ -35,9 +35,9 @@ export async function customerFor(userId: string): Promise<string> {
     metadata: { userId: user.id },
   });
 
-  sql(`update users set stripeCustomerId = ${customer.id} where id = ${user.id} and stripeCustomerId is null`);
+  db.query`update users set stripeCustomerId = ${customer.id} where id = ${user.id} and stripeCustomerId is null`;
 
-  return sql<{ stripeCustomerId: string }>(`select stripeCustomerId from users where id = ${user.id}`).firstOrThrow().stripeCustomerId;
+  return db.query<{ stripeCustomerId: string }>`select stripeCustomerId from users where id = ${user.id}`.firstOrThrow().stripeCustomerId;
 }
 
 /**
@@ -45,20 +45,20 @@ export async function customerFor(userId: string): Promise<string> {
  * always comes from this row, never from the browser.
  */
 export function payableCharge(chargeId: string, tenantId: string): PayableCharge {
-  let charge = sql<PayableCharge>(`
+  let charge = db.query<PayableCharge>`
     select c.id, c.amountCents, c.month, un.label as unitLabel, b.name as buildingName, l.tenantId
       from rentCharges c
       join leases l on l.id = c.leaseId
       join units un on un.id = l.unitId
       join buildings b on b.id = un.buildingId
      where c.id = ${chargeId} and l.tenantId = ${tenantId}
-  `).first();
+  `.first();
 
   if (!charge) {
     throw new NotFoundError("That charge is not on your lease.");
   }
 
-  let open = !sql(`select 1 from rentCharges where id = ${chargeId} and status = 'open'`).empty();
+  let open = !db.query`select 1 from rentCharges where id = ${chargeId} and status = 'open'`.empty();
   if (!open) {
     throw new ValidationError("That month is already paid.");
   }
@@ -177,11 +177,11 @@ export async function fulfillCheckout(sessionId: string): Promise<"paid" | "auto
 
 /** Saves a card on a lease and turns autopay on. Stripe and the test checkout both land here. */
 export function saveCard(leaseId: string, paymentMethodId: string, label: string) {
-  sql(`
+  db.query`
     update leases
        set autopay = true, stripePaymentMethodId = ${paymentMethodId}, cardLabel = ${label}
      where id = ${leaseId}
-  `);
+  `;
 }
 
 /**
@@ -191,8 +191,8 @@ export function saveCard(leaseId: string, paymentMethodId: string, label: string
  * return page and the webhook race.
  */
 export function markPaid(chargeId: string, method: string, ids: { sessionId?: string | null; paymentIntentId?: string | null } = {}): boolean {
-  return tx(() => {
-    let updated = sql<{ id: string }>(`
+  return db.tx(() => {
+    let updated = db.query<{ id: string }>`
       update rentCharges
          set status = 'paid',
              paidAt = now(),
@@ -201,7 +201,7 @@ export function markPaid(chargeId: string, method: string, ids: { sessionId?: st
              stripePaymentIntentId = coalesce(${ids.paymentIntentId ?? null}, stripePaymentIntentId)
        where id = ${chargeId} and status <> 'paid'
       returning id
-    `).first();
+    `.first();
 
     if (updated) {
       new SendReceiptJob({ chargeId }).schedule();
@@ -227,7 +227,7 @@ interface AutopayCharge {
  * checkout (`test_` id) pays without Stripe while there is no key.
  */
 export async function chargeAutopay(chargeId: string): Promise<"paid" | "skipped" | "failed"> {
-  let charge = sql<AutopayCharge>(`
+  let charge = db.query<AutopayCharge>`
     update rentCharges c
        set status = 'processing'
       from leases l, users u, units un, buildings b
@@ -239,7 +239,7 @@ export async function chargeAutopay(chargeId: string): Promise<"paid" | "skipped
        and un.id = l.unitId and b.id = un.buildingId
     returning c.id, c.amountCents, c.month, l.stripePaymentMethodId, u.stripeCustomerId,
               b.name || ' ' || un.label as place
-  `).first();
+  `.first();
 
   if (!charge) {
     return "skipped";
@@ -251,7 +251,7 @@ export async function chargeAutopay(chargeId: string): Promise<"paid" | "skipped
       return "paid";
     }
 
-    sql(`update rentCharges set status = 'open' where id = ${charge.id} and status = 'processing'`);
+    db.query`update rentCharges set status = 'open' where id = ${charge.id} and status = 'processing'`;
 
     return "failed";
   }
@@ -276,7 +276,7 @@ export async function chargeAutopay(chargeId: string): Promise<"paid" | "skipped
     console.error(`autopay failed for charge ${charge.id}: ${(err as Error).message}`);
   }
 
-  sql(`update rentCharges set status = 'open' where id = ${charge.id} and status = 'processing'`);
+  db.query`update rentCharges set status = 'open' where id = ${charge.id} and status = 'processing'`;
 
   return "failed";
 }
@@ -286,7 +286,7 @@ export async function chargeAutopay(chargeId: string): Promise<"paid" | "skipped
  * it is within five days of being due. Safe to run any number of times.
  */
 export function ensureCharges(): number {
-  let created = sql<{ id: string }>(`
+  let created = db.query<{ id: string }>`
     insert into rentCharges (leaseId, month, dueDate, amountCents)
     select l.id, to_char(m.start, 'YYYY-MM'), due.d, l.rentCents
       from leases l
@@ -300,7 +300,7 @@ export function ensureCharges(): number {
        and due.d - 5 <= current_date
     on conflict (leaseId, month) do nothing
     returning id
-  `).all();
+  `.all();
 
   return created.length;
 }

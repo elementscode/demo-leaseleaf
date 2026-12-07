@@ -1,4 +1,4 @@
-import { Request, Response, redirect, session, sql } from "@elements/app";
+import { Request, Response, redirect, session, db } from "@elements/app";
 import { homeFor } from "#app/shared/services/auth";
 import html, { DemoLogin } from "./template";
 
@@ -9,7 +9,7 @@ export default function route(req: Request, res: Response) {
   }
 
   // The seeded accounts, so a visitor can sign in without signing up.
-  let demo = sql<DemoLogin>(`
+  let demo = db.query<DemoLogin>`
     select u.id, u.email, u.name, u.role,
            coalesce(b.name || ' · ' || un.label, 'All buildings') as place
       from users u
@@ -18,7 +18,7 @@ export default function route(req: Request, res: Response) {
       left join buildings b on b.id = un.buildingId
      where u.email like '%@leaseleaf.test'
      order by u.role, b.name, un.label
-  `).all();
+  `.all();
 
   return new html({ demo });
 }

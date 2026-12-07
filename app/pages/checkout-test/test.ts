@@ -1,4 +1,4 @@
-import { test, assert, equal, sql, NotFoundError } from "@elements/app";
+import { test, assert, equal, NotFoundError, db } from "@elements/app";
 import { loginAs, makeCharge, makeFixture } from "#app/shared/fixtures";
 import { chargeAutopay } from "#app/shared/payments";
 import { payRent, setupAutopay } from "#app/pages/tenant/services";
@@ -6,7 +6,7 @@ import { testCheckout } from "#app/shared/stripe";
 import { loadTestCheckout, payTestCharge, saveTestCard } from "./services";
 
 function receipts(chargeId: string): number {
-  return sql<{ n: number }>(`select count(*)::int as n from elements.jobs where path like '%send-receipt%' and fields->>'chargeId' = ${chargeId}`).firstOrThrow().n;
+  return db.query<{ n: number }>`select count(*)::int as n from elements.jobs where path like '%send-receipt%' and fields->>'chargeId' = ${chargeId}`.firstOrThrow().n;
 }
 
 // Tests run against the environment's own config, so once a Stripe key is
@@ -31,9 +31,9 @@ test("test checkout", () => {
 
     equal(payTestCharge(charge), "/tenant?done=paid");
 
-    let row = sql<{ status: string; method: string; stripeSessionId: string }>(`
+    let row = db.query<{ status: string; method: string; stripeSessionId: string }>`
       select status::text as status, method, stripeSessionId from rentCharges where id = ${charge}
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     equal(row, { status: "paid", method: "card", stripeSessionId: `test_${charge}` });
     equal(receipts(charge), 1, "the receipt goes out, as for a Stripe payment");
@@ -72,7 +72,7 @@ test("test checkout", () => {
     }
 
     assert(threw);
-    equal(sql<{ status: string }>(`select status::text as status from rentCharges where id = ${charge}`).firstOrThrow().status, "open");
+    equal(db.query<{ status: string }>`select status::text as status from rentCharges where id = ${charge}`.firstOrThrow().status, "open");
   });
 
   test("autopay set up on the test checkout pays the next charge", async () => {
@@ -85,13 +85,13 @@ test("test checkout", () => {
 
     saveTestCard(f.leaseId);
 
-    let lease = sql<{ autopay: boolean; cardLabel: string }>(`select autopay, cardLabel from leases where id = ${f.leaseId}`).firstOrThrow();
+    let lease = db.query<{ autopay: boolean; cardLabel: string }>`select autopay, cardLabel from leases where id = ${f.leaseId}`.firstOrThrow();
     equal(lease, { autopay: true, cardLabel: "Test card ending 4242" });
 
     let charge = makeCharge(f.leaseId, 0);
     equal(await chargeAutopay(charge), "paid");
 
-    let row = sql<{ status: string; method: string }>(`select status::text as status, method from rentCharges where id = ${charge}`).firstOrThrow();
+    let row = db.query<{ status: string; method: string }>`select status::text as status, method from rentCharges where id = ${charge}`.firstOrThrow();
     equal(row, { status: "paid", method: "autopay" });
     equal(receipts(charge), 1);
   });

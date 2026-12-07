@@ -27,7 +27,7 @@ export interface RentRow {
  * migration). No browser writes through this table.
  */
 export let rentCharges: LiveTable<RentRow> = new LiveTable<RentRow>({
-  select: (p) => sql<RentRow>(`
+  select: (p) => sql`
     select c.id, c.leaseId, c.month,
            to_char(c.dueDate, 'YYYY-MM-DD') as dueDate,
            c.amountCents, c.status::text as status,
@@ -47,7 +47,7 @@ export let rentCharges: LiveTable<RentRow> = new LiveTable<RentRow>({
       join buildings b on b.id = un.buildingId
      where (${p.leaseId ?? null}::uuid is null or c.leaseId = ${p.leaseId ?? null}::uuid)
        and (${p.month ?? null}::text is null or c.month = ${p.month ?? null}::text)
-  `),
+  `,
 
   insert: () => {
     throw new ForbiddenError("Charges are created by the rent cycle.");

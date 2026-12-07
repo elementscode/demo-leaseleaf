@@ -1,4 +1,4 @@
-import { AuthError, FieldErrors, ValidationError, session, sql, tx } from "@elements/app";
+import { AuthError, FieldErrors, ValidationError, session, db } from "@elements/app";
 import { MIN_PASSWORD } from "#app/shared/services/auth";
 import { ensureCharges } from "#app/shared/payments";
 
@@ -26,7 +26,7 @@ export function findInvite(token: string): InviteDetails | undefined {
     return undefined;
   }
 
-  return sql<InviteDetails>(`
+  return db.query<InviteDetails>`
     select i.id, u.name as tenantName, u.email as tenantEmail,
            b.name as buildingName, b.address, un.label as unitLabel,
            l.rentCents, l.dueDay, to_char(l.startDate, 'YYYY-MM-DD') as startDate,
@@ -40,7 +40,7 @@ export function findInvite(token: string): InviteDetails | undefined {
       join units un on un.id = l.unitId
       join buildings b on b.id = un.buildingId
      where i.id = ${token}::uuid
-  `).first();
+  `.first();
 }
 
 /**
@@ -69,22 +69,22 @@ export function acceptInvite(token: string, form: AcceptForm): string {
     throw new ValidationError(errors);
   }
 
-  let user = tx(() => {
-    let lease = sql<{ id: string; tenantId: string }>(`
+  let user = db.tx(() => {
+    let lease = db.query<{ id: string; tenantId: string }>`
       update leases l set status = 'active'
         from invites i
        where i.id = ${token}::uuid and l.id = i.leaseId and l.status = 'invited'
       returning l.id, l.tenantId
-    `).firstOrThrow("This invite was already used.");
+    `.firstOrThrow("This invite was already used.");
 
-    sql(`update invites set acceptedAt = now() where leaseId = ${lease.id} and acceptedAt is null`);
+    db.query`update invites set acceptedAt = now() where leaseId = ${lease.id} and acceptedAt is null`;
 
-    let updated = sql<{ id: string; name: string }>(`
+    let updated = db.query<{ id: string; name: string }>`
       update users
          set name = ${form.name.trim()}, passwordHash = crypt(${form.password}, genSalt('bf', 12))
        where id = ${lease.tenantId}
       returning id, name
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     ensureCharges();
 

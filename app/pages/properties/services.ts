@@ -1,4 +1,4 @@
-import { FieldErrors, ValidationError, getAppUrl, sql, tx } from "@elements/app";
+import { FieldErrors, ValidationError, getAppUrl, db } from "@elements/app";
 import { landlordOrThrow, isEmail, normalizeEmail } from "#app/shared/services/auth";
 import { SendInviteJob } from "#app/jobs/send-invite";
 
@@ -50,8 +50,8 @@ export interface InviteForm {
 }
 
 export function loadProperties(): BuildingRow[] {
-  let buildings = sql<Omit<BuildingRow, "units">>(`select id, name, address from buildings order by name`).all();
-  let units = sql<UnitRow>(`
+  let buildings = db.query<Omit<BuildingRow, "units">>`select id, name, address from buildings order by name`.all();
+  let units = db.query<UnitRow>`
     select un.id, un.buildingId, un.label, un.bedrooms, un.bathrooms::float as bathrooms,
            l.id as leaseId, l.status::text as leaseStatus,
            u.name as tenantName, u.email as tenantEmail,
@@ -68,7 +68,7 @@ export function loadProperties(): BuildingRow[] {
       left join leases l on l.unitId = un.id and l.status <> 'ended'
       left join users u on u.id = l.tenantId
      order by un.label
-  `).all();
+  `.all();
 
   return buildings.map((b) => ({
     ...b,
@@ -100,7 +100,7 @@ export function addBuilding(form: BuildingForm): BuildingRow[] {
     throw new ValidationError(errors);
   }
 
-  sql(`insert into buildings (name, address) values (${form.name.trim()}, ${form.address.trim()})`);
+  db.query`insert into buildings (name, address) values (${form.name.trim()}, ${form.address.trim()})`;
 
   return loadProperties();
 }
@@ -114,7 +114,7 @@ export function addUnit(form: UnitForm): BuildingRow[] {
 
   if (!label) {
     errors.label = ["Give the unit a number or name."];
-  } else if (!sql(`select 1 from units where buildingId = ${form.buildingId} and label = ${label}`).empty()) {
+  } else if (!db.query`select 1 from units where buildingId = ${form.buildingId} and label = ${label}`.empty()) {
     errors.label = ["That unit already exists in this building."];
   }
 
@@ -130,10 +130,10 @@ export function addUnit(form: UnitForm): BuildingRow[] {
     throw new ValidationError(errors);
   }
 
-  sql(`
+  db.query`
     insert into units (buildingId, label, bedrooms, bathrooms)
          values (${form.buildingId}, ${label}, ${Math.round(form.bedrooms)}, ${form.bathrooms})
-  `);
+  `;
 
   return loadProperties();
 }
@@ -175,11 +175,11 @@ export function inviteTenant(form: InviteForm): { buildings: BuildingRow[]; url:
 
   let errors = validateInvite(form);
   let email = normalizeEmail(form.email);
-  let existing = sql<{ id: string; role: string; leased: boolean }>(`
+  let existing = db.query<{ id: string; role: string; leased: boolean }>`
     select u.id, u.role::text as role,
            exists (select 1 from leases l where l.tenantId = u.id and l.status <> 'ended') as leased
       from users u where u.email = ${email}
-  `).first();
+  `.first();
 
   if (existing?.role === "landlord") {
     errors.email = ["That is a landlord account."];
@@ -191,23 +191,23 @@ export function inviteTenant(form: InviteForm): { buildings: BuildingRow[]; url:
     throw new ValidationError(errors);
   }
 
-  let occupied = !sql(`select 1 from leases where unitId = ${form.unitId} and status <> 'ended'`).empty();
+  let occupied = !db.query`select 1 from leases where unitId = ${form.unitId} and status <> 'ended'`.empty();
   if (occupied) {
     throw new ValidationError("That unit already has a tenant.");
   }
 
-  let inviteId = tx(() => {
-    let tenantId = existing?.id ?? sql<{ id: string }>(`
+  let inviteId = db.tx(() => {
+    let tenantId = existing?.id ?? db.query<{ id: string }>`
       insert into users (email, name, role) values (${email}, ${form.name.trim()}, 'tenant') returning id
-    `).firstOrThrow().id;
+    `.firstOrThrow().id;
 
-    let lease = sql<{ id: string }>(`
+    let lease = db.query<{ id: string }>`
       insert into leases (unitId, tenantId, status, rentCents, dueDay, startDate)
            values (${form.unitId}, ${tenantId}, 'invited', ${Math.round(form.rent * 100)}, ${form.dueDay}, ${form.startDate}::date)
       returning id
-    `).firstOrThrow();
+    `.firstOrThrow();
 
-    let invite = sql<{ id: string }>(`insert into invites (leaseId) values (${lease.id}) returning id`).firstOrThrow();
+    let invite = db.query<{ id: string }>`insert into invites (leaseId) values (${lease.id}) returning id`.firstOrThrow();
 
     new SendInviteJob({ inviteId: invite.id }).schedule();
 
@@ -221,12 +221,12 @@ export function inviteTenant(form: InviteForm): { buildings: BuildingRow[]; url:
 export function resendInvite(leaseId: string): { buildings: BuildingRow[]; url: string } {
   landlordOrThrow();
 
-  let inviteId = tx(() => {
-    let invite = sql<{ id: string }>(`
+  let inviteId = db.tx(() => {
+    let invite = db.query<{ id: string }>`
       insert into invites (leaseId)
       select id from leases where id = ${leaseId} and status = 'invited'
       returning id
-    `).firstOrThrow("That invite was already accepted.");
+    `.firstOrThrow("That invite was already accepted.");
 
     new SendInviteJob({ inviteId: invite.id }).schedule();
 
@@ -240,7 +240,7 @@ export function resendInvite(leaseId: string): { buildings: BuildingRow[]; url: 
 export function cancelInvite(leaseId: string): BuildingRow[] {
   landlordOrThrow();
 
-  sql(`delete from leases where id = ${leaseId} and status = 'invited'`);
+  db.query`delete from leases where id = ${leaseId} and status = 'invited'`;
 
   return loadProperties();
 }

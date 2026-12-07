@@ -1,4 +1,4 @@
-import { sql } from "@elements/app";
+import { db } from "@elements/app";
 
 export interface ChargeNotice {
   id: string;
@@ -18,7 +18,7 @@ export interface ChargeNotice {
 
 /** Everything an email about one charge needs, in one read. */
 export function chargeNotice(chargeId: string): ChargeNotice | undefined {
-  return sql<ChargeNotice>(`
+  return db.query<ChargeNotice>`
     select c.id, c.status::text as status, c.amountCents, c.month,
            to_char(c.dueDate, 'YYYY-MM-DD') as dueDate, c.paidAt, c.method,
            u.name as tenantName, u.email as tenantEmail,
@@ -31,5 +31,5 @@ export function chargeNotice(chargeId: string): ChargeNotice | undefined {
       join units un on un.id = l.unitId
       join buildings b on b.id = un.buildingId
      where c.id = ${chargeId}
-  `).first();
+  `.first();
 }

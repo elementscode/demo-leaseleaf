@@ -1,4 +1,4 @@
-import { Job, email, getAppUrl, sql } from "@elements/app";
+import { Job, email, getAppUrl, db } from "@elements/app";
 import { ordinal, rent } from "#app/shared/format";
 import InviteEmail from "#app/emails/invite";
 
@@ -20,7 +20,7 @@ export class SendInviteJob extends Job<SendInviteJobFields> {
   static maxAttempts = 5;
 
   run() {
-    let invite = sql<InviteDetails>(`
+    let invite = db.query<InviteDetails>`
       select i.id, u.name as tenantName, u.email as tenantEmail,
              b.name || ' ' || un.label as place, l.rentCents, l.dueDay,
              coalesce((select name from users where role = 'landlord' order by createdAt limit 1), 'Your landlord') as landlordName
@@ -30,7 +30,7 @@ export class SendInviteJob extends Job<SendInviteJobFields> {
         join units un on un.id = l.unitId
         join buildings b on b.id = un.buildingId
        where i.id = ${this.fields.inviteId} and i.acceptedAt is null
-    `).first();
+    `.first();
 
     if (!invite) {
       return;

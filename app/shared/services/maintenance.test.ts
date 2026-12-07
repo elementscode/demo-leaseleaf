@@ -1,13 +1,13 @@
-import { test, assert, equal, sql, ForbiddenError, ValidationError } from "@elements/app";
+import { test, assert, equal, ForbiddenError, ValidationError, db } from "@elements/app";
 import { maintenanceComments, maintenanceRequests } from "#app/shared/services/maintenance";
 import { loginAs, makeFixture } from "#app/shared/fixtures";
 
 function fileRequest(unitId: string, tenantId: string): string {
-  return sql<{ id: string }>(`
+  return db.query<{ id: string }>`
     insert into maintenanceRequests (unitId, tenantId, title, description, urgency)
          values (${unitId}, ${tenantId}, 'Leaky tap', 'Drips all night long.', 'normal')
     returning id
-  `).firstOrThrow().id;
+  `.firstOrThrow().id;
 }
 
 test("maintenance", () => {
@@ -20,12 +20,12 @@ test("maintenance", () => {
     let row = view.get(id)!;
     view.update({ ...row, status: "scheduled", scheduledFor: "2030-05-01" });
 
-    let saved = sql<{ status: string; scheduledFor: string }>(`
+    let saved = db.query<{ status: string; scheduledFor: string }>`
       select status::text as status, to_char(scheduledFor, 'YYYY-MM-DD') as scheduledFor from maintenanceRequests where id = ${id}
-    `).firstOrThrow();
+    `.firstOrThrow();
     equal(saved, { status: "scheduled", scheduledFor: "2030-05-01" });
 
-    let emails = sql<{ n: number }>(`select count(*)::int as n from elements.jobs where path like '%maintenance-update%' and fields->>'requestId' = ${id}`).firstOrThrow().n;
+    let emails = db.query<{ n: number }>`select count(*)::int as n from elements.jobs where path like '%maintenance-update%' and fields->>'requestId' = ${id}`.firstOrThrow().n;
     equal(emails, 1);
   });
 
@@ -71,9 +71,9 @@ test("maintenance", () => {
 
     maintenanceComments.view({ requestId: id }).insert({ body: "Still dripping", authorName: "Olive Owner", authorRole: "landlord" });
 
-    let c = sql<{ authorName: string; authorRole: string }>(`
+    let c = db.query<{ authorName: string; authorRole: string }>`
       select authorName, authorRole::text as authorRole from maintenanceComments where requestId = ${id}
-    `).firstOrThrow();
+    `.firstOrThrow();
     equal(c, { authorName: "Tess Tenant", authorRole: "tenant" });
   });
 

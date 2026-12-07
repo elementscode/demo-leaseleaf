@@ -1,4 +1,4 @@
-import { LiveTable, ForbiddenError, NotFoundError, ValidationError, session, sql } from "@elements/app";
+import { LiveTable, ForbiddenError, NotFoundError, ValidationError, session, sql, db } from "@elements/app";
 import { MaintenanceUpdateJob } from "#app/jobs/maintenance-update";
 
 export type Urgency = "low" | "normal" | "urgent";
@@ -64,18 +64,18 @@ export function requestAccessOrThrow(requestId: string): { userId: string; role:
   session.isLoggedInOrThrow();
 
   let userId = session.getOrThrow("userId");
-  let row = sql<{ role: "landlord" | "tenant"; owns: boolean }>(`
+  let row = db.query<{ role: "landlord" | "tenant"; owns: boolean }>`
     select u.role::text as role,
            exists (select 1 from maintenanceRequests m where m.id = ${requestId}::uuid and m.tenantId = u.id) as owns
       from users u
      where u.id = ${userId}
-  `).first();
+  `.first();
 
   if (!row) {
     throw new ForbiddenError();
   }
 
-  let exists = !sql(`select 1 from maintenanceRequests where id = ${requestId}::uuid`).empty();
+  let exists = !db.query`select 1 from maintenanceRequests where id = ${requestId}::uuid`.empty();
   if (!exists) {
     throw new NotFoundError("That request does not exist.");
   }
@@ -88,7 +88,7 @@ export function requestAccessOrThrow(requestId: string): { userId: string; role:
 }
 
 function selectRequests(p: Partial<RequestRow>) {
-  return sql<RequestRow>(`
+  return sql`
     select m.id, m.createdAt, m.updatedAt, m.unitId, m.tenantId, m.title, m.description,
            m.urgency::text as urgency, m.status::text as status,
            to_char(m.scheduledFor, 'YYYY-MM-DD') as scheduledFor, m.completedAt,
@@ -102,7 +102,7 @@ function selectRequests(p: Partial<RequestRow>) {
       join buildings b on b.id = un.buildingId
      where (${p.tenantId ?? null}::uuid is null or m.tenantId = ${p.tenantId ?? null}::uuid)
        and (${p.id ?? null}::uuid is null or m.id = ${p.id ?? null}::uuid)
-  `);
+  `;
 }
 
 /**
@@ -129,26 +129,26 @@ export let maintenanceRequests: LiveTable<RequestRow> = new LiveTable<RequestRow
       throw new ValidationError("Unknown status.");
     }
 
-    let before = sql<{ status: RequestStatus; scheduledFor: string | null }>(`
+    let before = db.query<{ status: RequestStatus; scheduledFor: string | null }>`
       select status::text as status, to_char(scheduledFor, 'YYYY-MM-DD') as scheduledFor
         from maintenanceRequests where id = ${item.id}
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     let scheduledFor = item.status === "new" ? null : item.scheduledFor || null;
 
-    sql(`
+    db.query`
       update maintenanceRequests
          set status = ${item.status}::requestStatus,
              scheduledFor = ${scheduledFor}::date,
              completedAt = case when ${item.status} = 'done' then coalesce(completedAt, now()) end
        where id = ${item.id}
-    `);
+    `;
 
     if (before.status !== item.status || (item.status === "scheduled" && before.scheduledFor !== scheduledFor)) {
       new MaintenanceUpdateJob({ requestId: item.id, kind: "status", commentId: "" }).schedule();
     }
 
-    return selectRequests({ id: item.id }).firstOrThrow();
+    return db.query<RequestRow>(selectRequests({ id: item.id })).firstOrThrow();
   },
 
   delete: () => {
@@ -157,11 +157,11 @@ export let maintenanceRequests: LiveTable<RequestRow> = new LiveTable<RequestRow
 });
 
 export let maintenanceComments: LiveTable<CommentRow> = new LiveTable<CommentRow>({
-  select: (p) => sql<CommentRow>(`
+  select: (p) => sql`
     select id, createdAt, requestId, authorId, authorName, authorRole::text as authorRole, body
       from maintenanceComments
      where requestId = ${p.requestId ?? null}::uuid
-  `),
+  `,
 
   insert: (item) => {
     let { userId, role } = requestAccessOrThrow(item.requestId!);
@@ -175,12 +175,12 @@ export let maintenanceComments: LiveTable<CommentRow> = new LiveTable<CommentRow
       throw new ValidationError("Keep comments under 4,000 characters.");
     }
 
-    let row = sql<CommentRow>(`
+    let row = db.query<CommentRow>`
       insert into maintenanceComments (id, requestId, authorId, authorName, authorRole, body)
       select ${item.id}, ${item.requestId}, u.id, u.name, u.role, ${body}
         from users u where u.id = ${userId}
       returning id, createdAt, requestId, authorId, authorName, authorRole::text as authorRole, body
-    `).firstOrThrow();
+    `.firstOrThrow();
 
     if (role === "landlord") {
       new MaintenanceUpdateJob({ requestId: row.requestId, kind: "comment", commentId: row.id }).schedule();
