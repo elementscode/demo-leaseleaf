@@ -1,12 +1,10 @@
 ![Rent collection and repair requests, built by Claude Code on Elements: the landlord's October rent roll with collected, due and late totals and each unit's paid or due status.](https://elements.dev/demos/01a0f459-5f58-791f-8308-3a4551b6f012/poster?v=9af5ace84a5b)
 
-# Rent collection and repair requests, built by Claude Code on Elements
+# Build your own rent collection app
 
-> Leaseleaf is a full-stack app built with Claude Code on Elements.
+This repo is a finished rent collection app, built by Claude Code on Elements. One command runs your own copy. Use the app as it is, or ask Claude Code for the changes you want.
 
-Tenants pay rent by card or autopay and report repairs with photos. The landlord sees a live rent roll and a repair queue.
-
-Use this demo as inspiration, or as the starting point for your own app. Your agent creates a new app with this one as the scaffold, and you prompt it to add whatever features you want. The [demo page](https://elements.dev/demos/01a0f459-5f58-791f-8308-3a4551b6f012) has the prompt that built this app.
+Tenants pay rent by card or autopay and report repairs with photos. The landlord sees a live rent roll and a repair queue. The [demo page](https://elements.dev/demos/01a0f459-5f58-791f-8308-3a4551b6f012) has the prompt that built this app. The source is MIT licensed.
 
 ## Run it on your machine
 
